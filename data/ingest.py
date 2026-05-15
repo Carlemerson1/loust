@@ -1,3 +1,14 @@
+"""
+data/ingest.py
+
+Establishes and maintains a persistent WebSocket connection to the Massive
+(*delayed*) data feed, streams second-resolution OHLCV bars for a
+defined universe of tickers, and buffers the most recent bars per ticker
+in a rolling deque for downstream consumption by the feature engineering
+layer. Handles authentication, subscription, and reconnection automatically
+via the Massive Python client.
+"""
+
 import logging, os
 from collections import deque
 from datetime import datetime, timezone
@@ -6,6 +17,15 @@ from typing import List
 from dotenv import load_dotenv
 from massive import WebSocketClient
 from massive.websocket.models import WebSocketMessage
+from data.clean import clean_bar
+
+# Parameters
+from config.settings import (
+    BUFFER_SIZE,
+    FEED,
+    EV_MINUTE,
+    EV_SECOND
+)
 
 # ---------------------------------------------------------------------------
 # Environment and logging setup
@@ -18,18 +38,6 @@ API_KEY = os.getenv("MASSIVE_API_KEY")
 # Module-level logger - inherits config from config/logger.py when run
 # as part of the full system, falls back to basic config in __main__
 logger=logging.getLogger(__name__)
-
-# Event type identifiers as defined by the Massive WebSocket API.
-# "A" = aggregate per second, "AM" = aggregate per minute.
-# These are used in the message handler to filter out irrelevant event types
-# (e.g. status messages the server sends on connect/auth).
-EV_SECOND = "A"
-EV_MINUTE = "AM"
-
-# Number of bars to retain per ticker in the rolling buffer.
-# Downstream model code reads from this buffer — size should be at least
-# as large as the longest lookback window used in feature engineering.
-BUFFER_SIZE = 512
 
 # ---------------------------------------------------------------------------
 # Bar buffer
@@ -121,7 +129,12 @@ def handle_msg(msgs: List[WebSocketMessage]) -> None:
             "end":        datetime.fromtimestamp(msg.end_timestamp / 1000, tz=timezone.utc),
         }
 
-        # Append to the rolling buffer — oldest bar drops off automatically
+        # Clean the bar before bufferin, drop if any check fails
+        bar = clean_bar(bar)
+        if bar is None:
+            continue
+
+        # Append to the rolling buffer, oldest bar drops off automatically
         # once BUFFER_SIZE is reached.
         bar_buffer[ticker].append(bar)
 
@@ -159,7 +172,7 @@ def build_subscriptions(tickers: List[str], event_type: str = EV_SECOND) -> List
 # Connection manager
 # ---------------------------------------------------------------------------
 
-def start_stream(tickers: List[str], feed: str = "delayed.massive.com") -> None:
+def start_stream(tickers: List[str], feed: str = FEED) -> None:
     """Initialize the bar buffer and start the Massive WebSocket stream.
 
     This is the primary entry point for the data pipeline. It handles the
@@ -205,9 +218,29 @@ def start_stream(tickers: List[str], feed: str = "delayed.massive.com") -> None:
     # or KeyboardInterrupt. The client handles reconnection internally.
     ws.run(handle_msg=handle_msg)
 
+# ---------------------------------------------------------------------------
+# Snapshot of deque
+# ---------------------------------------------------------------------------
 
+def log_buffer_snapshot(tickers: List[str], n: int = 3) -> None:
+    """Print the most recent n bars from each ticker's buffer.
 
+    Args:
+        tickers: Tickers to snapshot.
+        n:       Number of most recent bars to show per ticker.
+    """
+    for ticker in tickers:
+        buf = bar_buffer.get(ticker)
+        if not buf:
+            logger.info(f"{ticker}: buffer empty")
+            continue
+        logger.info(f"{ticker} | {len(buf)} bars buffered | last {n}:")
+        for bar in list(buf)[-n:]:
+            logger.info(f"  {bar}")
 
+# ---------------------------------------------------------------------------
+# __main__ block - Mock test
+# ---------------------------------------------------------------------------
 
 if __name__ == "__main__":
     logging.basicConfig(
@@ -232,8 +265,13 @@ if __name__ == "__main__":
     mock_msg.close           = 210.25
     mock_msg.volume          = 1500
     mock_msg.vwap            = 210.20
-    mock_msg.start_timestamp = 1747267800000
-    mock_msg.end_timestamp   = 1747267801000
+
+    # Use current time minus 15 minutes to simulate a valid delayed bar
+    import time
+    now_ms = int(time.time() * 1000)
+    delay_ms = 15 * 60 * 1000  # 15 minute delay offset
+    mock_msg.start_timestamp = now_ms - delay_ms - 1000
+    mock_msg.end_timestamp   = now_ms - delay_ms
 
     handle_msg([mock_msg])
 
@@ -242,5 +280,22 @@ if __name__ == "__main__":
     logger.info(f"Mock bar: {bar_buffer['AAPL'][0]}")
     logger.info("--- Mock test passed ---")
 
+    # Temporary: run stream in background thread and snapshot every 10s
+    import threading
+    t = threading.Thread(target=start_stream, args=(TEST_TICKERS,), daemon=True)
+    t.start()
+
+    while True:
+        time.sleep(10)
+        log_buffer_snapshot(TEST_TICKERS)
+
     # --- Live stream ---
-    start_stream(TEST_TICKERS)
+    import threading
+    import time
+
+    t = threading.Thread(target=start_stream, args=(TEST_TICKERS,), daemon=True)
+    t.start()
+
+    while True:
+        time.sleep(10)
+        log_buffer_snapshot(TEST_TICKERS)
