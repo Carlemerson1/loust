@@ -50,6 +50,14 @@ MAX_BAR_AGE_SECONDS = 30
 HALT_GAP_THRESHOLD_SECONDS = 60
 
 # ---------------------------------------------------------------------------
+# data/normalize.py
+# ---------------------------------------------------------------------------
+
+# Minimum number of tickers with valid close prices required to compute
+# a meaningful cross-sectional z-score. Below this the snapshot is skipped.
+MIN_UNIVERSE_FOR_NORM = 5
+
+# ---------------------------------------------------------------------------
 # data/universe.py
 # ---------------------------------------------------------------------------
 
