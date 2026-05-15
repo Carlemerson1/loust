@@ -248,54 +248,80 @@ if __name__ == "__main__":
         format="%(asctime)s | %(levelname)s | %(message)s"
     )
 
+    import time
+    import threading
+    from unittest.mock import MagicMock
+    from datetime import timedelta
+    from data.clean import detect_halt
+    from typing import Optional, List
+
     TEST_TICKERS = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL"]
 
-    # --- Mock test ---
-    from unittest.mock import MagicMock
-
+    # -----------------------------------------------------------------------
+    # Mock test 1: bar ingestion and cleaning
+    # -----------------------------------------------------------------------
     logger.info("--- Running mock bar ingestion test ---")
     init_buffer(TEST_TICKERS)
 
     mock_msg = MagicMock()
-    mock_msg.event_type      = EV_SECOND
-    mock_msg.symbol          = "AAPL"
-    mock_msg.open            = 210.00
-    mock_msg.high            = 210.50
-    mock_msg.low             = 209.80
-    mock_msg.close           = 210.25
-    mock_msg.volume          = 1500
-    mock_msg.vwap            = 210.20
+    mock_msg.event_type = EV_SECOND
+    mock_msg.symbol     = "AAPL"
+    mock_msg.open       = 210.00
+    mock_msg.high       = 210.50
+    mock_msg.low        = 209.80
+    mock_msg.close      = 210.25
+    mock_msg.volume     = 1500
+    mock_msg.vwap       = 210.20
 
-    # Use current time minus 15 minutes to simulate a valid delayed bar
-    import time
-    now_ms = int(time.time() * 1000)
-    delay_ms = 15 * 60 * 1000  # 15 minute delay offset
+    # Simulate a valid delayed bar using current time minus 15-minute offset
+    now_ms   = int(time.time() * 1000)
+    delay_ms = 15 * 60 * 1000
     mock_msg.start_timestamp = now_ms - delay_ms - 1000
     mock_msg.end_timestamp   = now_ms - delay_ms
 
     handle_msg([mock_msg])
 
-    assert len(bar_buffer["AAPL"]) == 1
-    assert bar_buffer["AAPL"][0]["close"] == 210.25
+    assert len(bar_buffer["AAPL"]) == 1, "Buffer should have exactly 1 bar"
+    assert bar_buffer["AAPL"][0]["close"] == 210.25, "Close price mismatch"
     logger.info(f"Mock bar: {bar_buffer['AAPL'][0]}")
-    logger.info("--- Mock test passed ---")
+    logger.info("--- Mock bar ingestion test passed ---")
 
-    # Temporary: run stream in background thread and snapshot every 10s
-    import threading
+    # -----------------------------------------------------------------------
+    # Mock test 2: halt detection
+    # -----------------------------------------------------------------------
+    logger.info("--- Running halt detection test ---")
+
+    # Inject a stale bar for MSFT backdated well beyond the halt threshold
+    bar_buffer["MSFT"].append({
+        "ticker": "MSFT",
+        "open":   420.00,
+        "high":   421.00,
+        "low":    419.00,
+        "close":  420.50,
+        "volume": 1000,
+        "vwap":   420.30,
+        "start":  datetime.now(tz=timezone.utc) - timedelta(minutes=17),
+        "end":    datetime.now(tz=timezone.utc) - timedelta(minutes=17),
+    })
+
+    halted = detect_halt(TEST_TICKERS, bar_buffer)
+    assert "MSFT" in halted,   "MSFT should be flagged as halted"
+    assert "AAPL" not in halted, "AAPL should not be flagged"
+    logger.info(f"Halted tickers: {halted}")
+    logger.info("--- Halt detection test passed ---")
+
+    # -----------------------------------------------------------------------
+    # Live stream with periodic buffer snapshot
+    # -----------------------------------------------------------------------
+    # Reset buffer before live stream so mock bars don't pollute real data
+    init_buffer(TEST_TICKERS)
+
     t = threading.Thread(target=start_stream, args=(TEST_TICKERS,), daemon=True)
     t.start()
 
     while True:
         time.sleep(10)
         log_buffer_snapshot(TEST_TICKERS)
-
-    # --- Live stream ---
-    import threading
-    import time
-
-    t = threading.Thread(target=start_stream, args=(TEST_TICKERS,), daemon=True)
-    t.start()
-
-    while True:
-        time.sleep(10)
-        log_buffer_snapshot(TEST_TICKERS)
+        halted = detect_halt(TEST_TICKERS, bar_buffer)
+        if halted:
+            logger.warning(f"Halted tickers detected: {halted}")
