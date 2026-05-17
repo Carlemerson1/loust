@@ -61,7 +61,99 @@ MIN_UNIVERSE_FOR_NORM = 5
 # data/universe.py
 # ---------------------------------------------------------------------------
 
-# Placeholder — universe parameters defined here when universe.py is written.
+# Minimum average daily volume for a ticker to be included in the universe.
+# Filters out illiquid names where signal is noise-dominated and spreads wide.
+MIN_AVG_DAILY_VOLUME = 1_000_000
+
+# Minimum and maximum price filters. Eliminates penny stocks and instruments
+# like BRK.A where single-share price movements dominate.
+MIN_PRICE = 2.00
+MAX_PRICE = 10_000.00
+
+# Exclude OTC-traded securities — unreliable data and poor execution quality.
+EXCLUDE_OTC = True
+
+# Exclude ETFs — their basket structure produces different intraday
+# mean-reversion dynamics from single equities. Revisit later.
+EXCLUDE_ETFS = True
+
+# Sectors to include in the universe. All GICS sectors included by default.
+# Remove sectors here to exclude them without changing universe.py logic.
+INCLUDED_SECTORS = [
+    "Technology",
+    "Healthcare",
+    "Financials",
+    "Consumer Discretionary",
+    "Consumer Staples",
+    "Industrials",
+    "Energy",
+    "Materials",
+    "Real Estate",
+    "Utilities",
+    "Communication Services",
+]
+
+# ---------------------------------------------------------------------------
+# SIC code to GICS sector mapping — data/universe.py
+# ---------------------------------------------------------------------------
+
+# SIC code ranges map to GICS sectors. Ranges are inclusive on both ends.
+# Source: SEC SIC code list mapped to GICS classifications.
+# These are permanent classifications — no refresh needed.
+SIC_SECTOR_MAP = [
+    ((100,   999),  "Materials"),           # Mining, oil/gas extraction
+    ((1000,  1499), "Materials"),           # Metal mining, coal
+    ((1500,  1799), "Industrials"),         # Construction
+    ((2000,  2199), "Consumer Staples"),    # Food and kindred products
+    ((2200,  2399), "Consumer Discretionary"), # Textile, apparel
+    ((2400,  2799), "Materials"),           # Lumber, paper, chemicals
+    ((2800,  2899), "Materials"),           # Chemicals
+    ((2900,  2999), "Energy"),              # Petroleum refining
+    ((3000,  3299), "Materials"),           # Rubber, stone, glass
+    ((3300,  3499), "Materials"),           # Primary metals
+    ((3500,  3599), "Industrials"),         # Industrial machinery
+    ((3600,  3699), "Technology"),          # Electronic equipment
+    ((3700,  3799), "Consumer Discretionary"), # Transportation equipment
+    ((3800,  3899), "Technology"),          # Instruments
+    ((3900,  3999), "Consumer Discretionary"), # Miscellaneous manufacturing
+    ((4000,  4499), "Industrials"),         # Transportation
+    ((4500,  4599), "Industrials"),         # Air transportation
+    ((4600,  4799), "Energy"),              # Pipelines, communications
+    ((4800,  4899), "Communication Services"), # Telephone, broadcasting
+    ((4900,  4999), "Utilities"),           # Electric, gas, sanitary
+    ((5000,  5199), "Industrials"),         # Wholesale durable goods
+    ((5200,  5999), "Consumer Discretionary"), # Retail
+    ((6000,  6099), "Financials"),          # Banks
+    ((6100,  6199), "Financials"),          # Credit institutions
+    ((6200,  6299), "Financials"),          # Security brokers
+    ((6300,  6399), "Financials"),          # Insurance
+    ((6400,  6499), "Financials"),          # Insurance agents
+    ((6500,  6599), "Real Estate"),         # Real estate
+    ((6600,  6799), "Financials"),          # Holding companies
+    ((7000,  7299), "Consumer Discretionary"), # Hotels, personal services
+    ((7300,  7399), "Industrials"),         # Business services
+    ((7400,  7499), "Industrials"),         # Computer programming
+    ((7500,  7599), "Consumer Discretionary"), # Auto repair, services
+    ((7600,  7699), "Consumer Discretionary"), # Miscellaneous repair
+    ((7800,  7999), "Consumer Discretionary"), # Amusement, recreation
+    ((8000,  8099), "Healthcare"),          # Health services
+    ((8100,  8299), "Consumer Discretionary"), # Legal, education
+    ((8300,  8399), "Consumer Discretionary"), # Social services
+    ((8400,  8499), "Consumer Discretionary"), # Museums, botanical
+    ((8600,  8699), "Industrials"),         # Membership organizations
+    ((8700,  8799), "Industrials"),         # Engineering, management
+    ((8900,  8999), "Industrials"),         # Miscellaneous services
+    ((7372,  7372), "Technology"),          # Prepackaged software (override)
+    ((7371,  7371), "Technology"),          # Computer programming (override)
+    ((7374,  7374), "Technology"),          # Computer processing (override)
+]
+
+# Environment variable name for the Massive API key
+API_KEY_ENV_VAR = "MASSIVE_API_KEY"
+
+# Optional cap on universe size — set to None for full universe.
+# Use a small number during development to limit compute load.
+MAX_UNIVERSE_SIZE = 50
 
 # ---------------------------------------------------------------------------
 # features/matrix_factor.py
