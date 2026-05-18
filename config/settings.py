@@ -146,6 +146,10 @@ SIC_SECTOR_MAP = [
     ((7372,  7372), "Technology"),          # Prepackaged software (override)
     ((7371,  7371), "Technology"),          # Computer programming (override)
     ((7374,  7374), "Technology"),          # Computer processing (override)
+    ((2830,  2836), "Healthcare"),      # Pharmaceutical manufacturing
+    ((3841,  3845), "Healthcare"),      # Medical instruments and devices
+    ((8000,  8099), "Healthcare"),      # Health services
+    ((8090,  8099), "Healthcare"),      # Health services misc
 ]
 
 # Environment variable name for the Massive API key
