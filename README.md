@@ -1,69 +1,120 @@
 # Loust
 
-Intraday mean-reversion trading system using Lévy-driven Ornstein-Uhlenbeck
-processes with optimal entry and exit bands derived from transaction-cost-adjusted
-stopping theory.
+Intraday mean-reversion trading system using Lévy-driven Ornstein-Uhlenbeck processes with optimal entry/exit bands derived from transaction-cost-adjusted stopping theory.
+
+More projects and write-ups: [carlemerson.com](https://carlemerson.com)
 
 ## Overview
 
-Loust models short-term price deviations from equilibrium as tradeable signals
-at intraday frequency. The system strips common latent factors from a large
-equity universe via matrix factorization, models each instrument's residual
-return as a Lévy-driven OU process to account for intraday jumps, and derives
-optimal entry and exit thresholds directly from the estimated process parameters
-and known transaction costs. Position sizing operates under a Student-t
-distributional assumption with dynamic volatility targeting. A gradient boosting
-regime detector scales exposure continuously based on market conditions.
+Loust models each instrument's residual return, after stripping common latent factors via matrix factorization, as a Lévy-driven OU process. Parameters are estimated in real time with a Kalman filter, and entry/exit thresholds are derived analytically via optimal stopping theory given those parameters and known transaction costs. Position sizing uses a Student-t distributional assumption with dynamic volatility targeting. A gradient boosting regime detector outputs a continuous probability that scales position size rather than a binary on/off gate.
 
-Market data is streamed via the Massive (Polygon) WebSocket API at second and
-minute resolution. Trades are executed through the Alpaca Markets API.
-Computationally intensive estimation routines are implemented in C++ and exposed
-to Python via pybind11. Bayesian parameter estimation and visualization are
-handled in R using Stan.
+Data comes from the Massive (Polygon) WebSocket API at second/minute bar frequency. Execution runs through the Alpaca Markets API, paper trading first. Hot-path estimation routines are written in C++ and exposed to Python via pybind11. R/Stan is used separately for MCMC parameter estimation and visualization, not for backtesting or live logic.
 
-## Strategy
+This is a completely separate system from EBayesTrader and shares no code with it.
 
-- **Signal**: cross-sectional mean reversion on OU residuals after factor extraction
-- **Entry/exit**: analytically derived from OU parameters and transaction costs via optimal stopping theory
-- **Noise model**: Lévy-driven OU to capture intraday jump structure
-- **Position sizing**: Student-t likelihood with EWMA dynamic volatility targeting
-- **Regime gating**: gradient boosting classifier outputting continuous probability
+## File Structure
 
-## Stack
-
-| Layer | Technology |
-|---|---|
-| Market data | Massive (Polygon) WebSocket API |
-| Execution | Alpaca Markets API |
-| Core modeling | Python 3.11+, C++ 17 |
-| Python/C++ bridge | pybind11 |
-| Bayesian estimation | R, Stan |
-| Visualization | R, ggplot2 |
-
-## Repository Structure
-
+```
 loust/
-├── data/          # Ingest, clean, normalize, universe
-├── features/      # Matrix factorization, covariance estimation
-├── model/         # Lévy-OU, Kalman filter, regime detector, optimal stopping
-│   └── cpp/       # C++ hot paths, pybind11 bindings
-├── signal/        # Entry/exit bands, position sizing, vol targeting
-├── execution/     # Rebalance logic, order construction, risk checks, broker interface
-├── backtest/      # Event-driven engine, metrics, walk-forward, permutation tests
-├── analysis/      # Statistical validation, CSV exports
-├── R/             # Visualization, backtest plots, Stan models
-├── config/        # Settings, logging, API keys (gitignored)
-├── tests/         # Unit tests
-└── notebooks/     # Exploration only
+├── CLAUDE.md
+├── PROMPT.md
+├── README.md
+├── requirements.txt
+├── CMakeLists.txt
+├── .gitignore
+├── data/
+│   ├── ingest.py
+│   ├── clean.py
+│   ├── universe.py
+│   ├── normalize.py
+│   └── outputs/
+├── features/
+│   ├── matrix_factor.py
+│   └── covariance.py
+├── model/
+│   ├── levy_ou.py
+│   ├── kalman.py
+│   ├── regime.py
+│   ├── stopping.py
+│   └── cpp/
+│       ├── CMakeLists.txt
+│       ├── levy_ou_core.h
+│       ├── levy_ou_core.cpp
+│       ├── kalman_core.cpp
+│       └── bindings.cpp
+├── signal/
+│   ├── bands.py
+│   ├── sizing.py
+│   └── vol_target.py
+├── execution/
+│   ├── rebalance.py
+│   ├── orders.py
+│   ├── risk.py
+│   └── broker.py
+├── backtest/
+│   ├── engine.py
+│   ├── metrics.py
+│   ├── walk_forward.py
+│   └── permutation.py
+├── analysis/
+│   ├── validation.py
+│   └── exports.py
+├── R/
+│   ├── loust.Rproj
+│   ├── viz.R
+│   ├── backtest_plots.R
+│   ├── mcmc_levy.R
+│   └── stan/
+│       ├── levy_ou.stan
+│       └── ou_gaussian.stan
+├── config/
+│   ├── .env             # gitignored, not committed
+│   ├── settings.py
+│   └── logging.py
+├── tests/
+│   ├── test_levy_ou.py
+│   ├── test_bands.py
+│   ├── test_kalman.py
+│   └── test_execution.py
+└── notebooks/
+```
 
-## Building C++ Extensions
+## Setup
+
+```bash
+git clone https://github.com/Carlemerson1/loust.git
+cd loust
+pip install -r requirements.txt
+```
+
+Build the C++ extensions:
 
 ```bash
 mkdir build && cd build
-cmake .. -DPYTHON_EXECUTABLE=$(which python)
-make -j4
+cmake ..
+make
+```
+
+R dependencies (from `R/`):
+
+```r
+install.packages(c("rstan", "ggplot2"))
+```
+
+You'll need Massive/Polygon and Alpaca API keys in `config/.env`.
+
+## Running
+
+```bash
+python backtest/engine.py
+python backtest/walk_forward.py
+python backtest/permutation.py
 ```
 
 ## Status
 
-In active development. Paper trading via Alpaca Markets. Not financial advice.
+Early stage — architecture and file structure are set, model and execution logic under active development.
+
+## Links
+
+- Project write-ups: [carlemerson.com](https://carlemerson.com)

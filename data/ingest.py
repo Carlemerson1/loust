@@ -238,9 +238,7 @@ def log_buffer_snapshot(tickers: List[str], n: int = 3) -> None:
         for bar in list(buf)[-n:]:
             logger.info(f"  {bar}")
 
-# ---------------------------------------------------------------------------
-# __main__ block - Mock test
-# ---------------------------------------------------------------------------
+
 
 if __name__ == "__main__":
     logging.basicConfig(
@@ -248,80 +246,61 @@ if __name__ == "__main__":
         format="%(asctime)s | %(levelname)s | %(message)s"
     )
 
-    import time
-    import threading
-    from unittest.mock import MagicMock
-    from datetime import timedelta
-    from data.clean import detect_halt
-    from typing import Optional, List
-
-    TEST_TICKERS = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL"]
+    from collections import deque
+    from data.normalize import cross_sectional_zscore, get_cross_sectional_snapshot, normalize_snapshot
 
     # -----------------------------------------------------------------------
-    # Mock test 1: bar ingestion and cleaning
+    # Mock test: cross-sectional normalization
     # -----------------------------------------------------------------------
-    logger.info("--- Running mock bar ingestion test ---")
-    init_buffer(TEST_TICKERS)
+    logger.info("--- Running normalization mock test ---")
 
-    mock_msg = MagicMock()
-    mock_msg.event_type = EV_SECOND
-    mock_msg.symbol     = "AAPL"
-    mock_msg.open       = 210.00
-    mock_msg.high       = 210.50
-    mock_msg.low        = 209.80
-    mock_msg.close      = 210.25
-    mock_msg.volume     = 1500
-    mock_msg.vwap       = 210.20
+    # Construct a fake bar buffer with known close prices so we can verify
+    # the z-scores by hand. Prices are chosen to have a known mean and std.
+    mock_buffer = {
+        "AAPL": deque([{"close": 210.0}], maxlen=512),
+        "MSFT": deque([{"close": 420.0}], maxlen=512),
+        "NVDA": deque([{"close": 120.0}], maxlen=512),
+        "AMZN": deque([{"close": 180.0}], maxlen=512),
+        "GOOGL": deque([{"close": 170.0}], maxlen=512),
+    }
 
-    # Simulate a valid delayed bar using current time minus 15-minute offset
-    now_ms   = int(time.time() * 1000)
-    delay_ms = 15 * 60 * 1000
-    mock_msg.start_timestamp = now_ms - delay_ms - 1000
-    mock_msg.end_timestamp   = now_ms - delay_ms
+    # Verify snapshot extraction
+    snapshot = get_cross_sectional_snapshot(mock_buffer)
+    assert snapshot is not None, "Snapshot should not be None"
+    assert len(snapshot) == 5, "Snapshot should have 5 tickers"
+    assert snapshot["AAPL"] == 210.0, "AAPL price mismatch"
+    logger.info(f"Snapshot: {snapshot}")
 
-    handle_msg([mock_msg])
+    # Verify z-scores
+    zscores = cross_sectional_zscore(snapshot)
+    assert zscores is not None, "Z-scores should not be None"
 
-    assert len(bar_buffer["AAPL"]) == 1, "Buffer should have exactly 1 bar"
-    assert bar_buffer["AAPL"][0]["close"] == 210.25, "Close price mismatch"
-    logger.info(f"Mock bar: {bar_buffer['AAPL'][0]}")
-    logger.info("--- Mock bar ingestion test passed ---")
+    # MSFT has the highest price so must have the highest z-score
+    assert zscores["MSFT"] == max(zscores.values()), "MSFT should have highest z-score"
 
-    # -----------------------------------------------------------------------
-    # Mock test 2: halt detection
-    # -----------------------------------------------------------------------
-    logger.info("--- Running halt detection test ---")
+    # NVDA has the lowest price so must have the lowest z-score
+    assert zscores["NVDA"] == min(zscores.values()), "NVDA should have lowest z-score"
 
-    # Inject a stale bar for MSFT backdated well beyond the halt threshold
-    bar_buffer["MSFT"].append({
-        "ticker": "MSFT",
-        "open":   420.00,
-        "high":   421.00,
-        "low":    419.00,
-        "close":  420.50,
-        "volume": 1000,
-        "vwap":   420.30,
-        "start":  datetime.now(tz=timezone.utc) - timedelta(minutes=17),
-        "end":    datetime.now(tz=timezone.utc) - timedelta(minutes=17),
-    })
+    # Z-scores must sum to approximately zero by construction
+    zscore_sum = sum(zscores.values())
+    assert abs(zscore_sum) < 1e-8, f"Z-scores should sum to zero, got {zscore_sum}"
 
-    halted = detect_halt(TEST_TICKERS, bar_buffer)
-    assert "MSFT" in halted,   "MSFT should be flagged as halted"
-    assert "AAPL" not in halted, "AAPL should not be flagged"
-    logger.info(f"Halted tickers: {halted}")
-    logger.info("--- Halt detection test passed ---")
+    logger.info(f"Z-scores: {zscores}")
+    logger.info("--- Normalization mock test passed ---")
 
-    # -----------------------------------------------------------------------
-    # Live stream with periodic buffer snapshot
-    # -----------------------------------------------------------------------
-    # Reset buffer before live stream so mock bars don't pollute real data
-    init_buffer(TEST_TICKERS)
+    # Test sparse universe guard
+    logger.info("--- Testing sparse universe guard ---")
+    sparse_buffer = {
+        "AAPL": deque([{"close": 210.0}], maxlen=512),
+        "MSFT": deque(maxlen=512),  # empty — simulates missing bar
+    }
+    result = normalize_snapshot(sparse_buffer)
+    assert result is None, "Should return None for sparse universe"
+    logger.info("--- Sparse universe guard passed ---")
 
-    t = threading.Thread(target=start_stream, args=(TEST_TICKERS,), daemon=True)
-    t.start()
-
-    while True:
-        time.sleep(10)
-        log_buffer_snapshot(TEST_TICKERS)
-        halted = detect_halt(TEST_TICKERS, bar_buffer)
-        if halted:
-            logger.warning(f"Halted tickers detected: {halted}")
+    # Test near-zero std guard
+    logger.info("--- Testing near-zero std guard ---")
+    flat_snapshot = {"AAPL": 100.0, "MSFT": 100.0, "NVDA": 100.0}
+    result = cross_sectional_zscore(flat_snapshot)
+    assert result is None, "Should return None for near-zero std"
+    logger.info("--- Near-zero std guard passed ---")

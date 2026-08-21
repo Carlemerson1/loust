@@ -157,15 +157,33 @@ API_KEY_ENV_VAR = "MASSIVE_API_KEY"
 
 # Optional cap on universe size — set to None for full universe.
 # Use a small number during development to limit compute load.
-MAX_UNIVERSE_SIZE = 50
+MAX_UNIVERSE_SIZE = None
 
 # ---------------------------------------------------------------------------
 # features/matrix_factor.py
 # ---------------------------------------------------------------------------
 
-# Number of latent factors to extract from the return matrix.
-# Higher = more granular factor structure, more compute, more overfit risk.
+# ---------------------------------------------------------------------------
+# features/matrix_factor.py
+# ---------------------------------------------------------------------------
+
+# Number of latent factors to extract via SVD/IncrementalPCA.
+# Higher = more granular factor structure but more compute and overfit risk.
+# 5 is standard for a broad equity universe.
 N_FACTORS = 5
+
+# Number of bars in the return matrix fed to IncrementalPCA.
+# Shorter = faster but less history for factor estimation.
+# 128 bars at 1s frequency = ~2 minutes of history.
+FACTOR_LOOKBACK = 128
+
+# Number of new bars to accumulate before triggering an IncrementalPCA
+# update. At 1s frequency, 10 = update every 10 seconds.
+FACTOR_UPDATE_INTERVAL = 1
+
+# Minimum number of tickers with full history required to run factorization.
+# Below this the universe is too sparse for reliable factor extraction.
+MIN_TICKERS_FOR_FACTORIZATION = 50
 
 # ---------------------------------------------------------------------------
 # features/covariance.py
@@ -177,7 +195,31 @@ N_FACTORS = 5
 # model/levy_ou.py
 # ---------------------------------------------------------------------------
 
-# Placeholder — OU and Levy parameters defined here when model is written.
+# ---------------------------------------------------------------------------
+# model/levy_ou.py
+# ---------------------------------------------------------------------------
+
+# Maximum EM iterations before declaring convergence failure.
+# 100 is sufficient for most initializations; more rarely helps.
+LEVY_OU_MAX_ITER = 100
+
+# Log-likelihood improvement threshold for EM convergence.
+# Stop when improvement per iteration falls below this value.
+LEVY_OU_TOL = 1e-6
+
+# Bounds on theta (mean reversion speed) in per-second units.
+# Below MIN: effectively a random walk, not mean-reverting.
+# Above MAX: reverts so fast the signal has no holding time.
+LEVY_OU_MIN_THETA = 1e-4
+LEVY_OU_MAX_THETA = 10.0
+
+# Prior on jump arrival rate lambda — used to regularize estimation
+# when the series has few observations. 0.01 = one jump per 100 seconds.
+LEVY_OU_LAMBDA_PRIOR = 0.01
+
+# Minimum number of observations required to fit the model.
+# Below this the EM estimates are unreliable.
+LEVY_OU_MIN_OBS = 30
 
 # ---------------------------------------------------------------------------
 # model/regime.py

@@ -1,2 +1,4 @@
 massive
 python-dotenv
+numpy
+scikit-learn
